@@ -18,6 +18,7 @@ final readonly class Notification
         public ?string $currency,
         public ?string $peerId,
         public ?string $message,
+        public ?string $country,
         public array $raw,
     ) {}
 
@@ -44,6 +45,7 @@ final readonly class Notification
             self::text($data['currency'] ?? null),
             self::text($data['peerId'] ?? null),
             self::text($payload['message'] ?? null),
+            self::text($data['country'] ?? null),
             $payload,
         );
     }

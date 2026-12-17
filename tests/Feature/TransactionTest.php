@@ -3,6 +3,7 @@
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Tmoh\OrangeMoney\Enums\Country;
 use Tmoh\OrangeMoney\Enums\TransactionStatus;
 use Tmoh\OrangeMoney\Enums\TransactionType;
 use Tmoh\OrangeMoney\Exceptions\AuthenticationException;
@@ -50,6 +51,7 @@ it('only reports a failure when Orange clearly refused', function (int $httpStat
     'forbidden' => [403, TransactionStatus::Failed],
     'timeout' => [408, TransactionStatus::Unknown],
     'duplicate' => [409, TransactionStatus::Unknown],
+    'not found' => [404, TransactionStatus::Failed],
     'server error' => [500, TransactionStatus::Unknown],
     'gateway timeout' => [504, TransactionStatus::Unknown],
 ]);
@@ -64,10 +66,34 @@ it('never turns a lost connection into a failed payment', function () {
 });
 
 it('keeps the outcome unknown when the status cannot be read', function () {
-    fakeOrange(Http::response(['message' => 'not found'], 404));
+    fakeOrange(Http::response([], 500));
 
     expect(OrangeMoney::transactionStatus('tx-1', TransactionType::Debit)->status)->toBe(TransactionStatus::Unknown);
 });
+
+it('knows a transaction was never registered when the lookup says 404', function () {
+    fakeOrange(Http::response([], 404));
+
+    $transaction = OrangeMoney::transactionStatus('tx-1', TransactionType::Debit);
+
+    expect($transaction->status)->toBe(TransactionStatus::NotFound)
+        ->and($transaction->failed())->toBeTrue();
+});
+
+it('exposes the Orange error code', function () {
+    fakeOrange(Http::response(['code' => 51, 'message' => 'Forbidden requester'], 403));
+
+    expect(OrangeMoney::debit('622000000', 5000, 'tx-1')->errorCode)->toBe(51);
+});
+
+it('serves every country with its own currency', function (Country $country) {
+    fakeOrange(Http::response(['status' => 'PENDING'], 202));
+
+    OrangeMoney::country($country)->debit('622000000', 100, 'tx-1');
+
+    Http::assertSent(fn (Request $request) => str_contains($request->url(), "/v1/{$country->value}/debit")
+        && $request['currency'] === $country->currency());
+})->with(Country::cases());
 
 it('refuses a bad request before calling Orange', function (Closure $call) {
     Http::fake();
@@ -78,7 +104,7 @@ it('refuses a bad request before calling Orange', function (Closure $call) {
 })->with([
     'no amount' => [fn () => OrangeMoney::debit('622000000', 0, 'tx-1')],
     'no transaction id' => [fn () => OrangeMoney::debit('622000000', 100, '')],
-    'bad peer type' => [fn () => OrangeMoney::debit('622000000', 100, 'tx-1', peerIdType: 'x')],
+    'formatted number' => [fn () => OrangeMoney::debit('+224 622 00 00 00', 100, 'tx-1')],
     'bad country' => [fn () => OrangeMoney::country('fr')],
 ]);
 
@@ -105,10 +131,10 @@ it('reports throttling apart from a refusal', function () {
     OrangeMoney::debit('622000000', 100, 'tx-1');
 })->throws(TooManyRequestsException::class);
 
-it('targets the sandbox on demand', function () {
-    fakeOrange(Http::response(['status' => 'PENDING']));
+it('lets the currency be chosen', function () {
+    fakeOrange(Http::response(['status' => 'PENDING'], 202));
 
-    OrangeMoney::country('sx')->debit('622000000', 100, 'tx-1', 'OUV');
+    OrangeMoney::country('cd')->debit('622000000', 100, 'tx-1', 'USD');
 
-    Http::assertSent(fn (Request $request) => str_contains($request->url(), '/sx/debit'));
+    Http::assertSent(fn (Request $request) => ($request['currency'] ?? null) === 'USD');
 });

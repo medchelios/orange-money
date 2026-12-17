@@ -5,7 +5,7 @@ namespace Tmoh\OrangeMoney\Support;
 /**
  * Guinean phone numbers.
  */
-final class Msisdn
+final class GuineaMsisdn
 {
     /**
      * National 9-digit form (e.g. 622123456), or null when invalid.

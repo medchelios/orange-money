@@ -17,6 +17,7 @@ final readonly class Transaction
         public ?string $txnId = null,
         public ?string $message = null,
         public ?int $httpStatus = null,
+        public ?int $errorCode = null,
         public ?array $raw = null,
     ) {}
 
@@ -25,9 +26,10 @@ final readonly class Transaction
         return $this->status === TransactionStatus::Success;
     }
 
+    /** True when no money moved: refused by Orange, or never registered. */
     public function failed(): bool
     {
-        return $this->status === TransactionStatus::Failed;
+        return in_array($this->status, [TransactionStatus::Failed, TransactionStatus::NotFound], true);
     }
 
     /** True while the outcome is not known yet (pending or unknown). */

@@ -5,11 +5,11 @@ return [
     'client_id' => env('ORANGE_MONEY_B2B_CLIENT_ID'),
     'client_secret' => env('ORANGE_MONEY_B2B_CLIENT_SECRET'),
 
-    // "gn" (Guinea, production) or "sx" (sandbox).
+    // bw, cd, cf, ci, cm, gn, gw, lr, ma, mg, ml, sl, sn, or sx (sandbox).
     'country' => env('ORANGE_MONEY_COUNTRY', 'gn'),
 
-    // GNF in production, OUV in the sandbox.
-    'currency' => env('ORANGE_MONEY_CURRENCY', 'GNF'),
+    // Leave empty to use the country's currency (GNF in Guinea, OUV in the sandbox).
+    'currency' => env('ORANGE_MONEY_CURRENCY'),
 
     // HTTP timeout in seconds.
     'timeout' => env('ORANGE_MONEY_TIMEOUT', 30),

@@ -33,7 +33,7 @@ class OrangeMoneyServiceProvider extends ServiceProvider
                     (int) $config['timeout'],
                 ),
                 (string) $config['country'],
-                (string) $config['currency'],
+                empty($config['currency']) ? null : (string) $config['currency'],
             );
         });
     }

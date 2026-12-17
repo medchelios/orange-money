@@ -2,8 +2,8 @@
     "$schema": "https://getcomposer.org/schema.json",
     "name": "tmoh/orange-money",
     "type": "library",
-    "description": "Laravel package for the Orange Money B2B partner API (Guinea)",
-    "keywords": ["laravel", "orange-money", "mobile-money", "payment", "guinea", "api"],
+    "description": "Laravel package for the Orange Money Business API (13 African countries)",
+    "keywords": ["laravel", "orange", "orange-money", "mobile-money", "payment", "africa", "guinea", "api"],
     "license": "MIT",
     "authors": [
         { "name": "tmoh", "email": "toure1206@gmail.com", "homepage": "https://tmoh.dev" }

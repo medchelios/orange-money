@@ -32,6 +32,13 @@ class CallbackController
         $notification = Notification::fromPayload($payload);
 
         if ($notification === null) {
+            // Mandate activations carry a mandateId instead of a transactionId.
+            if (isset($payload['mandateId']) || isset($payload['transactionData']['mandateId'])) {
+                event(new MandateNotificationReceived($payload));
+
+                return response()->json(['status' => 'ok']);
+            }
+
             return response()->json(['error' => 'Missing transactionId'], 400);
         }
 

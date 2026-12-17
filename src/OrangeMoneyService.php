@@ -7,6 +7,7 @@ use Illuminate\Http\Client\Response;
 use Tmoh\OrangeMoney\Contracts\OrangeMoneyGateway;
 use Tmoh\OrangeMoney\Data\Mandate;
 use Tmoh\OrangeMoney\Data\Transaction;
+use Tmoh\OrangeMoney\Enums\Country;
 use Tmoh\OrangeMoney\Enums\TransactionStatus;
 use Tmoh\OrangeMoney\Enums\TransactionType;
 use Tmoh\OrangeMoney\Exceptions\InvalidRequestException;
@@ -14,55 +15,62 @@ use Tmoh\OrangeMoney\Exceptions\TooManyRequestsException;
 
 class OrangeMoneyService implements OrangeMoneyGateway
 {
-    private const COUNTRIES = ['gn', 'sx'];
-
-    private const PEER_ID_TYPES = ['msisdn', 'alias'];
+    private const MSISDN = '/^\d{6,15}$/';
 
     private const MANDATE_ID = '/^[-.A-Za-z0-9\s+\/?:(),"]{1,35}$/';
-
-    private const MAX_AMOUNT = 999999999.99;
 
     /** HTTP statuses that do not tell whether the operation happened. */
     private const AMBIGUOUS = [408, 409];
 
-    private string $country;
+    private Country $country;
 
     public function __construct(
         private readonly OrangeMoneyClient $client,
-        string $country = 'gn',
-        private readonly string $currency = 'GNF',
+        Country|string $country = Country::Guinea,
+        private ?string $currency = null,
     ) {
-        $this->country = $this->assertCountry($country);
+        $this->country = $this->resolveCountry($country);
     }
 
-    public function country(string $country): static
+    public function country(Country|string $country): static
     {
         $clone = clone $this;
-        $clone->country = $this->assertCountry($country);
+        $clone->country = $this->resolveCountry($country);
+
+        // A configured currency belongs to the configured country only.
+        if ($clone->country !== $this->country) {
+            $clone->currency = null;
+        }
 
         return $clone;
     }
 
-    public function credit(string $peerId, int|float $amount, string $transactionId, ?string $currency = null, string $peerIdType = 'msisdn', ?int $serviceTimeout = null): Transaction
+    public function credit(string $msisdn, int|float $amount, string $transactionId, ?string $currency = null): Transaction
     {
-        return $this->transfer(TransactionType::Credit, $peerId, $peerIdType, $amount, $transactionId, $currency, $serviceTimeout);
+        $this->assertMsisdn($msisdn);
+
+        return $this->transfer(TransactionType::Credit, $msisdn, 'msisdn', $amount, $transactionId, $currency);
     }
 
-    public function debit(string $peerId, int|float $amount, string $transactionId, ?string $currency = null, string $peerIdType = 'msisdn', ?int $serviceTimeout = null): Transaction
+    public function debit(string $msisdn, int|float $amount, string $transactionId, ?string $currency = null): Transaction
     {
-        return $this->transfer(TransactionType::Debit, $peerId, $peerIdType, $amount, $transactionId, $currency, $serviceTimeout);
+        $this->assertMsisdn($msisdn);
+
+        return $this->transfer(TransactionType::Debit, $msisdn, 'msisdn', $amount, $transactionId, $currency);
     }
 
-    public function withdraw(string $peerId, int|float $amount, string $transactionId, ?string $currency = null, string $peerIdType = 'msisdn', ?int $serviceTimeout = null): Transaction
+    public function withdraw(string $msisdn, int|float $amount, string $transactionId, ?string $currency = null): Transaction
     {
-        return $this->transfer(TransactionType::Withdraw, $peerId, $peerIdType, $amount, $transactionId, $currency, $serviceTimeout);
+        $this->assertMsisdn($msisdn);
+
+        return $this->transfer(TransactionType::Withdraw, $msisdn, 'msisdn', $amount, $transactionId, $currency);
     }
 
-    public function directDebit(string $mandateId, int|float $amount, string $transactionId, ?string $currency = null, ?int $serviceTimeout = null): Transaction
+    public function directDebit(string $mandateId, int|float $amount, string $transactionId, ?string $currency = null): Transaction
     {
         $this->assertMandateId($mandateId);
 
-        return $this->transfer(TransactionType::DirectDebit, $mandateId, 'mandateId', $amount, $transactionId, $currency, $serviceTimeout);
+        return $this->transfer(TransactionType::DirectDebit, $mandateId, 'mandateId', $amount, $transactionId, $currency);
     }
 
     public function transactionStatus(string $transactionId, TransactionType $type): Transaction
@@ -70,24 +78,25 @@ class OrangeMoneyService implements OrangeMoneyGateway
         $this->assertTransactionId($transactionId);
 
         try {
-            $response = $this->client->send("{$this->country}/{$type->value}/transactions/".rawurlencode($transactionId));
+            $response = $this->client->send("{$this->country->value}/{$type->value}/transactions/".rawurlencode($transactionId));
         } catch (ConnectionException $e) {
             return new Transaction($transactionId, $type, TransactionStatus::Unknown, message: $e->getMessage());
         }
 
         $this->assertNotThrottled($response);
 
-        // A failed lookup says nothing about the transaction itself.
-        return $response->successful()
-            ? $this->fromResponse($transactionId, $type, $response)
-            : new Transaction($transactionId, $type, TransactionStatus::Unknown, message: $this->errorOf($response), httpStatus: $response->status(), raw: $this->bodyOf($response));
+        if ($response->successful()) {
+            return $this->fromResponse($transactionId, $type, $response);
+        }
+
+        // 404 is Orange's answer for a transaction it never registered; any other
+        // failed lookup says nothing about the transaction itself.
+        return $this->error($transactionId, $type, $response->status() === 404 ? TransactionStatus::NotFound : TransactionStatus::Unknown, $response);
     }
 
     public function initMandate(string $msisdn, string $mandateId, string $validUntil, string $debitorIdOnCreditorSide, ?string $currency = null): Mandate
     {
-        if (! preg_match('/^\d{1,15}$/', $msisdn)) {
-            throw new InvalidRequestException('Invalid msisdn: digits only, 15 at most.');
-        }
+        $this->assertMsisdn($msisdn);
 
         $this->assertMandateId($mandateId);
 
@@ -96,9 +105,9 @@ class OrangeMoneyService implements OrangeMoneyGateway
         }
 
         try {
-            $response = $this->client->send("{$this->country}/directdebitAuthorizationInit", [
+            $response = $this->client->send("{$this->country->value}/directdebitAuthorizationInit", [
                 'msisdn' => $msisdn,
-                'currency' => $currency ?? $this->currency,
+                'currency' => $this->currencyFor($currency),
                 'mandateId' => $mandateId,
                 'validUntil' => $validUntil,
                 'debitorIdOnCreditorSide' => $debitorIdOnCreditorSide,
@@ -127,7 +136,7 @@ class OrangeMoneyService implements OrangeMoneyGateway
         $this->assertMandateId($mandateId);
 
         try {
-            $response = $this->client->send("{$this->country}/directdebitAuthorization/details/".rawurlencode($mandateId));
+            $response = $this->client->send("{$this->country->value}/directdebitAuthorization/details/".rawurlencode($mandateId));
         } catch (ConnectionException $e) {
             return new Mandate(false, $mandateId, message: $e->getMessage());
         }
@@ -147,36 +156,22 @@ class OrangeMoneyService implements OrangeMoneyGateway
         );
     }
 
-    private function transfer(TransactionType $type, string $peerId, string $peerIdType, int|float $amount, string $transactionId, ?string $currency, ?int $serviceTimeout): Transaction
+    private function transfer(TransactionType $type, string $peerId, string $peerIdType, int|float $amount, string $transactionId, ?string $currency): Transaction
     {
-        if ($type !== TransactionType::DirectDebit && ! in_array($peerIdType, self::PEER_ID_TYPES, true)) {
-            throw new InvalidRequestException("Invalid peerIdType '{$peerIdType}'.");
-        }
-
-        if ($peerId === '') {
-            throw new InvalidRequestException('The peerId is required.');
-        }
-
-        if ($amount <= 0 || $amount > self::MAX_AMOUNT) {
-            throw new InvalidRequestException('The amount must be greater than 0 and at most '.self::MAX_AMOUNT.'.');
+        if ($amount <= 0) {
+            throw new InvalidRequestException('The amount must be greater than 0.');
         }
 
         $this->assertTransactionId($transactionId);
 
-        $payload = [
-            'peerId' => $peerId,
-            'peerIdType' => $peerIdType,
-            'amount' => $amount,
-            'currency' => $currency ?? $this->currency,
-            'transactionId' => $transactionId,
-        ];
-
-        if ($serviceTimeout !== null) {
-            $payload['serviceTimeout'] = $serviceTimeout;
-        }
-
         try {
-            $response = $this->client->send("{$this->country}/{$type->value}", $payload);
+            $response = $this->client->send("{$this->country->value}/{$type->value}", [
+                'peerId' => $peerId,
+                'peerIdType' => $peerIdType,
+                'amount' => $amount,
+                'currency' => $this->currencyFor($currency),
+                'transactionId' => $transactionId,
+            ]);
         } catch (ConnectionException $e) {
             // The request may have reached Orange before the connection dropped.
             return new Transaction($transactionId, $type, TransactionStatus::Unknown, message: $e->getMessage());
@@ -188,15 +183,26 @@ class OrangeMoneyService implements OrangeMoneyGateway
             return $this->fromResponse($transactionId, $type, $response);
         }
 
+        // Orange documents every error as "not created", but a gateway 5xx can hide an
+        // accepted request: report it unknown and let the status lookup settle it.
         $rejected = $response->clientError() && ! in_array($response->status(), self::AMBIGUOUS, true);
+
+        return $this->error($transactionId, $type, $rejected ? TransactionStatus::Failed : TransactionStatus::Unknown, $response);
+    }
+
+    private function error(string $transactionId, TransactionType $type, TransactionStatus $status, Response $response): Transaction
+    {
+        $body = $this->bodyOf($response);
+        $code = data_get($body, 'code');
 
         return new Transaction(
             $transactionId,
             $type,
-            $rejected ? TransactionStatus::Failed : TransactionStatus::Unknown,
+            $status,
             message: $this->errorOf($response),
             httpStatus: $response->status(),
-            raw: $this->bodyOf($response),
+            errorCode: is_numeric($code) ? (int) $code : null,
+            raw: $body,
         );
     }
 
@@ -246,13 +252,26 @@ class OrangeMoneyService implements OrangeMoneyGateway
         }
     }
 
-    private function assertCountry(string $country): string
+    private function resolveCountry(Country|string $country): Country
     {
-        if (! in_array($country, self::COUNTRIES, true)) {
-            throw new InvalidRequestException("Invalid country '{$country}': use gn (Guinea) or sx (sandbox).");
+        if ($country instanceof Country) {
+            return $country;
         }
 
-        return $country;
+        return Country::tryFrom(strtolower($country))
+            ?? throw new InvalidRequestException("Unsupported country '{$country}'.");
+    }
+
+    private function currencyFor(?string $currency): string
+    {
+        return $currency ?? $this->currency ?? $this->country->currency();
+    }
+
+    private function assertMsisdn(string $msisdn): void
+    {
+        if (! preg_match(self::MSISDN, $msisdn)) {
+            throw new InvalidRequestException('Invalid msisdn: digits only, without "+" or spaces.');
+        }
     }
 
     private function assertTransactionId(string $transactionId): void
