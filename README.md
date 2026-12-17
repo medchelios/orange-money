@@ -6,7 +6,7 @@ in the 13 countries served by the API and its sandbox.
 
 > Unofficial package, not affiliated with or endorsed by Orange.
 
-Requires PHP 8.2+ and Laravel 11, 12 or 13.
+Requires PHP 8.2+ and Laravel 12 or 13.
 
 ## Installation
 
