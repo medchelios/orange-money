@@ -14,12 +14,12 @@ The package is private for now: add the repository to your `composer.json`, then
 
 ```json
 "repositories": [
-    { "type": "vcs", "url": "https://github.com/medchelios/orange-money" }
+    { "type": "git", "url": "https://github.com/medchelios/orange-money.git" }
 ]
 ```
 
-Composer needs a GitHub token with access to the repository (`composer config --global --auth github-oauth.github.com <token>`),
-including in CI.
+Git must be allowed to read the repository over HTTPS (`gh auth setup-git` on your machine,
+a token with read access in CI).
 
 ```bash
 composer require tmoh/orange-money:^0.1
