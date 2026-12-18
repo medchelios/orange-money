@@ -10,17 +10,6 @@ Requires PHP 8.2+ and Laravel 12 or 13.
 
 ## Installation
 
-The package is private for now: add the repository to your `composer.json`, then require it.
-
-```json
-"repositories": [
-    { "type": "git", "url": "https://github.com/medchelios/orange-money.git" }
-]
-```
-
-Git must be allowed to read the repository over HTTPS (`gh auth setup-git` on your machine,
-a token with read access in CI).
-
 ```bash
 composer require tmoh/orange-money:^0.1
 php artisan vendor:publish --provider="Tmoh\OrangeMoney\OrangeMoneyServiceProvider" --tag=config
