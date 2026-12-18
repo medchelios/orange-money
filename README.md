@@ -1,5 +1,11 @@
 # Orange Money Business API for Laravel
 
+[![Latest Version on Packagist](https://img.shields.io/packagist/v/tmoh/orange-money.svg)](https://packagist.org/packages/tmoh/orange-money)
+[![Total Downloads](https://img.shields.io/packagist/dt/tmoh/orange-money.svg)](https://packagist.org/packages/tmoh/orange-money)
+[![Monthly Downloads](https://img.shields.io/packagist/dm/tmoh/orange-money.svg)](https://packagist.org/packages/tmoh/orange-money)
+[![PHP Version](https://img.shields.io/packagist/dependency-v/tmoh/orange-money/php.svg)](https://packagist.org/packages/tmoh/orange-money)
+[![License](https://img.shields.io/packagist/l/tmoh/orange-money.svg)](LICENSE)
+
 Laravel package for the [Orange Money Business API](https://developer.orange.com/apis/orange-money-business-api):
 debit, credit, withdraw, direct debit mandates, transaction status and notification callbacks,
 in the 13 countries served by the API and its sandbox.
